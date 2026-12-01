@@ -1,0 +1,108 @@
+# Yasss for Home Assistant
+
+Connects Home Assistant to a [Yasss](https://github.com/asibin) media server:
+
+- **Your TVs as media players.** Every TV running the Yasss app shows up with what it
+  plays, its poster and position, and can be paused, resumed, stopped, sought, or told to
+  play a title.
+- **Show on TVs.** A `yasss.notify` action puts a notification on every TV, with a
+  camera's live picture if you name one. Playback carries on underneath it. Made for
+  doorbells.
+
+## Install
+
+With [HACS](https://hacs.xyz):
+
+1. HACS → ⋮ → **Custom repositories** → add `https://github.com/asibin/yasss-homeassistant`,
+   type **Integration**.
+2. Find **Yasss** in HACS and download it, then restart Home Assistant.
+
+By hand: copy `custom_components/yasss` into your Home Assistant's `config/custom_components/`
+and restart.
+
+## Set up
+
+A Yasss server on your network announces itself, so Home Assistant offers it under
+**Settings → Devices & services → Discovered**. Press **Add**.
+
+Or add it yourself: **Add integration → Yasss**, and give the server's address, such as
+`http://192.168.1.10:8080`. If the server moves, use **Reconfigure** on the entry; the
+integration checks it is the same server.
+
+There is nothing to configure in YAML.
+
+## Show on TVs
+
+```yaml
+action: yasss.notify
+data:
+  title: Someone is at the door
+  camera: camera.front_door
+  duration: 20
+  position: top_right
+```
+
+| Field | |
+| --- | --- |
+| `title` | Required, up to 100 characters. |
+| `message` | Up to 300 characters under the title. |
+| `camera` | A camera entity. The TVs show its live picture for the notification's duration. |
+| `image_url` | A picture to show instead of a camera; each TV loads it itself. |
+| `duration` | 3 to 300 seconds; 20 by default. |
+| `position` | `top_right` (default), `top_left`, `bottom_right` or `bottom_left`. |
+| `config_entry_id` | One server, when you have several; every server when left out. |
+
+The camera's picture is read by the Yasss server through its own Home Assistant
+connection (`HOMEASSISTANT_URL` and `HOMEASSISTANT_TOKEN` in the server's settings), and
+the TVs get it from the server. Home Assistant's token is never sent to a TV. Without that
+connection a camera notification shows its text only.
+
+### Doorbell
+
+```yaml
+alias: Doorbell on the TVs
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.front_door_visitor
+    to: "on"
+actions:
+  - action: yasss.notify
+    data:
+      title: Someone is at the door
+      camera: camera.front_door
+      duration: 20
+mode: single
+```
+
+## Media players
+
+| State | When |
+| --- | --- |
+| Off | The TV's app is not connected to the server. |
+| Idle | Connected, playing nothing. |
+| Playing / Paused | From the TV's last progress report. |
+
+`media_player.play_media` takes a Yasss item ID as `media_content_id` (the ID in the
+address of a title's page in the Yasss admin) and plays it from its saved place.
+
+The TVs are read every 5 seconds.
+
+## Security
+
+The Yasss server's API has no login: it is meant for a home network, as the TVs use it.
+Do not expose the server's port to the internet. The integration only talks to the
+address you gave or the one the server announced, sends nothing else anywhere, and
+stores only that address.
+
+## Development
+
+```sh
+python3.14 -m venv .venv
+.venv/bin/pip install --require-hashes --no-deps -r requirements_test.lock
+.venv/bin/pytest
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+```
+
+## License
+
+MIT

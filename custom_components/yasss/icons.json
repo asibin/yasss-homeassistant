@@ -1,0 +1,5 @@
+{
+  "services": {
+    "notify": { "service": "mdi:television-ambient-light" }
+  }
+}

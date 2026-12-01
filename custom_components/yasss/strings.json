@@ -1,0 +1,60 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Connect to Yasss",
+        "description": "The address of your Yasss server, as the TVs reach it.",
+        "data": { "url": "Address" },
+        "data_description": { "url": "For example http://192.168.1.10:8080" }
+      },
+      "zeroconf_confirm": {
+        "title": "Yasss found",
+        "description": "Add {name} at {url}?"
+      },
+      "reconfigure": {
+        "title": "Change the address",
+        "data": { "url": "Address" },
+        "data_description": { "url": "For example http://192.168.1.10:8080" }
+      }
+    },
+    "error": {
+      "cannot_connect": "The server did not answer at this address.",
+      "invalid_url": "Give an http or https address with a host and an optional port, such as http://192.168.1.10:8080.",
+      "too_old": "This server is too old. Update Yasss and try again."
+    },
+    "abort": {
+      "already_configured": "This server is already set up.",
+      "already_in_progress": "This server is already being set up.",
+      "cannot_connect": "The server did not answer.",
+      "too_old": "This server is too old. Update Yasss and try again.",
+      "reconfigure_successful": "The address was changed.",
+      "wrong_server": "That address belongs to a different Yasss server."
+    }
+  },
+  "services": {
+    "notify": {
+      "name": "Show on TVs",
+      "description": "Shows a notification on every TV running Yasss, with a camera's live picture or an image if given. Playback carries on.",
+      "fields": {
+        "config_entry_id": { "name": "Server", "description": "The Yasss server; every one when left out." },
+        "title": { "name": "Title", "description": "The notification's first line." },
+        "message": { "name": "Message", "description": "More text under the title." },
+        "camera": { "name": "Camera", "description": "A camera whose live picture is shown. The server reads it through its own Home Assistant connection." },
+        "image_url": { "name": "Image address", "description": "A picture to show instead of a camera; each TV loads it itself." },
+        "duration": { "name": "Duration", "description": "How long it stays on screen." },
+        "position": { "name": "Position", "description": "The corner it shows in." }
+      }
+    }
+  },
+  "selector": {
+    "position": {
+      "options": {
+        "top_right": "Top right",
+        "top_left": "Top left",
+        "bottom_right": "Bottom right",
+        "bottom_left": "Bottom left"
+      }
+    }
+  }
+}

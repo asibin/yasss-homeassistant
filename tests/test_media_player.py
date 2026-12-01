@@ -1,0 +1,254 @@
+"""The TVs as media players."""
+
+from __future__ import annotations
+
+from homeassistant.components.media_player import (
+    ATTR_MEDIA_CONTENT_ID,
+    ATTR_MEDIA_CONTENT_TYPE,
+    ATTR_MEDIA_DURATION,
+    ATTR_MEDIA_POSITION,
+    ATTR_MEDIA_SEEK_POSITION,
+    ATTR_MEDIA_TITLE,
+    DOMAIN as MP_DOMAIN,
+    SERVICE_PLAY_MEDIA,
+)
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_MEDIA_PAUSE,
+    SERVICE_MEDIA_PLAY,
+    SERVICE_MEDIA_SEEK,
+    SERVICE_MEDIA_STOP,
+    STATE_IDLE,
+    STATE_OFF,
+    STATE_PAUSED,
+    STATE_PLAYING,
+    STATE_UNAVAILABLE,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+
+from custom_components.yasss import async_remove_config_entry_device
+from custom_components.yasss.const import DOMAIN
+
+from .conftest import API, INFO, MOVIE, PLAYING, SERVER_ID, devices
+
+TV = "media_player.living_room_tv"
+
+
+async def test_playing(hass: HomeAssistant, loaded: MockConfigEntry) -> None:
+    """What the TV plays, with the title's runtime and poster."""
+    state = hass.states.get(TV)
+    assert state is not None
+    assert state.state == STATE_PLAYING
+    assert state.attributes[ATTR_MEDIA_TITLE] == "Interstellar"
+    assert state.attributes[ATTR_MEDIA_CONTENT_ID] == MOVIE["id"]
+    assert state.attributes[ATTR_MEDIA_CONTENT_TYPE] == "movie"
+    assert state.attributes[ATTR_MEDIA_DURATION] == 169 * 60
+    assert state.attributes[ATTR_MEDIA_POSITION] == 600
+    # The poster goes through Home Assistant's proxy, not the server's address.
+    assert state.attributes["entity_picture"].startswith("/api/media_player_proxy/")
+
+
+@pytest.mark.parametrize(
+    ("listing", "expected"),
+    [
+        (devices({**PLAYING, "paused": True}), STATE_PAUSED),
+        (devices(), STATE_IDLE),
+        (devices(online=False), STATE_OFF),
+    ],
+)
+async def test_states(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, listing: dict, expected: str
+) -> None:
+    """Paused, on with nothing playing, and off."""
+    aioclient_mock.get(f"{API}/info", json=INFO)
+    aioclient_mock.get(f"{API}/devices", json=listing)
+    aioclient_mock.get(f"{API}/items/{MOVIE['id']}", json=MOVIE)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(TV).state == expected
+
+
+@pytest.mark.parametrize(
+    ("service", "data", "body"),
+    [
+        (SERVICE_MEDIA_PAUSE, {}, {"command": "pause"}),
+        (SERVICE_MEDIA_PLAY, {}, {"command": "resume"}),
+        (SERVICE_MEDIA_STOP, {}, {"command": "stop"}),
+        (SERVICE_MEDIA_SEEK, {ATTR_MEDIA_SEEK_POSITION: 90.5}, {"command": "seek", "position_ms": 90500}),
+        (
+            SERVICE_PLAY_MEDIA,
+            {ATTR_MEDIA_CONTENT_ID: MOVIE["id"], ATTR_MEDIA_CONTENT_TYPE: "movie"},
+            {"command": "play", "item_id": MOVIE["id"]},
+        ),
+    ],
+)
+async def test_commands(
+    hass: HomeAssistant, loaded: MockConfigEntry, server: AiohttpClientMocker, service: str, data: dict, body: dict
+) -> None:
+    """Each action is a command to this TV alone."""
+    await hass.services.async_call(MP_DOMAIN, service, {ATTR_ENTITY_ID: TV, **data}, blocking=True)
+    sent = [call for call in server.mock_calls if str(call[1]).endswith("/devices/commands")]
+    assert sent[-1][2] == {"devices": ["tv00000000000001"], **body}
+
+
+async def test_play_media_refuses_odd_ids(hass: HomeAssistant, loaded: MockConfigEntry) -> None:
+    """Only an item ID is sent on."""
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            MP_DOMAIN,
+            SERVICE_PLAY_MEDIA,
+            {ATTR_ENTITY_ID: TV, ATTR_MEDIA_CONTENT_ID: "../../admin", ATTR_MEDIA_CONTENT_TYPE: "movie"},
+            blocking=True,
+        )
+
+
+async def test_command_not_reached(hass: HomeAssistant, loaded: MockConfigEntry, server: AiohttpClientMocker) -> None:
+    """A TV whose stream is closed is an error, not a silent success."""
+    server.clear_requests()
+    server.get(f"{API}/devices", json=devices(PLAYING))
+    server.post(f"{API}/devices/commands", json={"reached": [], "not_reached": ["tv00000000000001"]})
+    with pytest.raises(HomeAssistantError, match="not connected"):
+        await hass.services.async_call(MP_DOMAIN, SERVICE_MEDIA_PAUSE, {ATTR_ENTITY_ID: TV}, blocking=True)
+
+
+async def test_server_down_at_start(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Setup is retried while the server does not answer."""
+    aioclient_mock.get(f"{API}/devices", status=502)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_unload(hass: HomeAssistant, loaded: MockConfigEntry) -> None:
+    """Unloading removes the TVs."""
+    assert await hass.config_entries.async_unload(loaded.entry_id)
+    assert loaded.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_new_tv_appears(hass: HomeAssistant, loaded: MockConfigEntry, server: AiohttpClientMocker) -> None:
+    """A TV set up after Home Assistant is added on the next poll."""
+    listing = devices(PLAYING)
+    listing["items"].append({"id": "tv00000000000002", "name": "Office TV", "online": True})
+    server.clear_requests()
+    server.get(f"{API}/devices", json=listing)
+    server.get(f"{API}/items/{MOVIE['id']}", json=MOVIE)
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("media_player.office_tv").state == STATE_IDLE
+
+
+async def test_tv_renamed_and_removed(
+    hass: HomeAssistant, loaded: MockConfigEntry, server: AiohttpClientMocker
+) -> None:
+    """A renamed TV keeps its name current; one the server forgot becomes unavailable and can be deleted."""
+    registry = dr.async_get(hass)
+    (device,) = dr.async_entries_for_config_entry(registry, loaded.entry_id)
+    assert (DOMAIN, f"{SERVER_ID}_tv00000000000001") in device.identifiers
+    assert device.name == "Living room TV"
+    assert not await async_remove_config_entry_device(hass, loaded, device)
+
+    renamed = devices(PLAYING)
+    renamed["items"][0].update(name="Den TV", app_version="1.1.0")
+    server.clear_requests()
+    server.get(f"{API}/devices", json=renamed)
+    server.get(f"{API}/items/{MOVIE['id']}", json=MOVIE)
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    device = registry.async_get(device.id)
+    assert (device.name, device.sw_version) == ("Den TV", "1.1.0")
+
+    server.clear_requests()
+    server.get(f"{API}/devices", json={"items": []})
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(TV).state == STATE_UNAVAILABLE
+    assert await async_remove_config_entry_device(hass, loaded, device)
+
+
+async def test_malformed_tv_skipped(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """One bad device does not keep the others from showing; bad fields are left out."""
+    listing = devices({**PLAYING, "position_ms": "x"})
+    listing["items"].insert(0, {"name": "no id"})
+    aioclient_mock.get(f"{API}/info", json=INFO)
+    aioclient_mock.get(f"{API}/devices", json=listing)
+    aioclient_mock.get(f"{API}/items/{MOVIE['id']}", json={**MOVIE, "artwork": {"poster": "http://192.168.1.1/admin"}})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    state = hass.states.get(TV)
+    assert state.state == STATE_PLAYING
+    assert ATTR_MEDIA_POSITION not in state.attributes
+    assert "entity_picture" not in state.attributes
+
+
+async def test_item_failure_not_kept(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A title that could not be read is asked for again on the next poll."""
+    aioclient_mock.get(f"{API}/info", json=INFO)
+    aioclient_mock.get(f"{API}/devices", json=devices(PLAYING))
+    aioclient_mock.get(f"{API}/items/{MOVIE['id']}", status=503)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ATTR_MEDIA_DURATION not in hass.states.get(TV).attributes
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/devices", json=devices(PLAYING))
+    aioclient_mock.get(f"{API}/items/{MOVIE['id']}", json=MOVIE)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(TV).attributes[ATTR_MEDIA_DURATION] == 169 * 60
+
+
+async def test_poster_through_proxy(hass: HomeAssistant, loaded: MockConfigEntry, server: AiohttpClientMocker) -> None:
+    """Home Assistant's image proxy gets the poster through the integration's bounded fetch."""
+    server.get(f"{API}/images/img0000000000001?w=500", content=b"jpeg", headers={"Content-Type": "image/jpeg"})
+    entity = hass.data["entity_components"]["media_player"].get_entity(TV)
+    assert await entity.async_get_media_image() == (b"jpeg", "image/jpeg")
+    assert await entity.async_get_media_image() == (b"jpeg", "image/jpeg")
+    assert len([c for c in server.mock_calls if "/images/" in str(c[1])]) == 1
+
+
+async def test_deleted_tv_comes_back(hass: HomeAssistant, loaded: MockConfigEntry, server: AiohttpClientMocker) -> None:
+    """A TV deleted while the server forgot it returns when the server lists it again."""
+    registry = dr.async_get(hass)
+    (device,) = dr.async_entries_for_config_entry(registry, loaded.entry_id)
+    server.clear_requests()
+    server.get(f"{API}/devices", json={"items": []})
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    registry.async_remove_device(device.id)
+    await hass.async_block_till_done()
+    assert hass.states.get(TV) is None
+
+    server.clear_requests()
+    server.get(f"{API}/devices", json=devices(PLAYING))
+    server.get(f"{API}/items/{MOVIE['id']}", json=MOVIE)
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(TV).state == STATE_PLAYING
+
+
+async def test_remove_device_while_server_down(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """With the entry not loaded, a TV can still be deleted."""
+    aioclient_mock.get(f"{API}/devices", status=502)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"{SERVER_ID}_tv00000000000001")}
+    )
+    assert await async_remove_config_entry_device(hass, entry, device)

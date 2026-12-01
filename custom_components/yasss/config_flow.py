@@ -1,0 +1,154 @@
+"""Set up a Yasss server: found on the network, or by its address."""
+
+from __future__ import annotations
+
+from ipaddress import ip_address
+from typing import Any
+from urllib.parse import urlsplit
+
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.const import CONF_URL
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+import voluptuous as vol
+
+from .api import YasssClient, YasssError, valid_id
+from .const import DOMAIN
+
+
+def normalize(url: str) -> str | None:
+    """An http(s) address with a host and no path, query or credentials; None when it is not one."""
+    url = url.strip()
+    if "://" not in url:
+        url = f"http://{url}"
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
+        return None
+    if parts.path.rstrip("/") not in ("", "/api/v1") or parts.query or parts.fragment:
+        return None
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+
+
+def follows_announcements(url: str) -> bool:
+    """Whether a stored address may move to where the server announces itself: plain http to an IP."""
+    parts = urlsplit(url)
+    try:
+        ip_address((parts.hostname or "").strip("[]"))
+    except ValueError:
+        return False
+    return parts.scheme == "http"
+
+
+class YasssConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Find the server, check it answers, keep its address."""
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        """Nothing found yet."""
+        self._url: str | None = None
+        self._name: str | None = None
+
+    async def _info(self, url: str) -> dict[str, Any]:
+        return await YasssClient(async_get_clientsession(self.hass), url).info()
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the address."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            url = normalize(user_input[CONF_URL])
+            if url is None:
+                errors[CONF_URL] = "invalid_url"
+            else:
+                try:
+                    info = await self._info(url)
+                except YasssError:
+                    errors["base"] = "cannot_connect"
+                else:
+                    if not info.get("server_id"):
+                        errors["base"] = "too_old"
+                    else:
+                        await self.async_set_unique_id(info["server_id"])
+                        self._abort_if_unique_id_configured(updates={CONF_URL: url})
+                        return self.async_create_entry(title=info.get("name") or "Yasss", data={CONF_URL: url})
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required(CONF_URL): str}), user_input or {}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
+        """A server announced itself on the network."""
+        server_id = valid_id(discovery_info.properties.get("id"))
+        if not server_id:
+            return self.async_abort(reason="too_old")
+        await self.async_set_unique_id(server_id)
+        host = discovery_info.host
+        if ":" in host:
+            host = f"[{host}]"
+        url = f"http://{host}:{discovery_info.port}"
+        known = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, server_id)
+        if known is not None:
+            stored = known.data.get(CONF_URL)
+            # Ignored (no address), set up by name or over https, or unchanged:
+            # an announcement never replaces any of those.
+            if not stored or not follows_announcements(stored) or stored == url:
+                return self.async_abort(reason="already_configured")
+        # Anyone on the network can announce any ID: the address must answer as
+        # that server before it is kept.
+        try:
+            info = await self._info(url)
+        except YasssError:
+            return self.async_abort(reason="cannot_connect")
+        if info.get("server_id") != server_id:
+            return self.async_abort(reason="cannot_connect")
+        self._abort_if_unique_id_configured(updates={CONF_URL: url})
+        self._url = url
+        self._name = discovery_info.name.removesuffix(f".{discovery_info.type}") or info.get("name") or "Yasss"
+        self.context["title_placeholders"] = {"name": self._name}
+        return await self.async_step_zeroconf_confirm()
+
+    async def async_step_zeroconf_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask before adding the server found."""
+        if self._url is None or self._name is None:
+            return self.async_abort(reason="cannot_connect")
+        if user_input is not None:
+            return self.async_create_entry(title=self._name, data={CONF_URL: self._url})
+        self._set_confirm_only()
+        return self.async_show_form(
+            step_id="zeroconf_confirm", description_placeholders={"name": self._name, "url": self._url}
+        )
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Change the address of a server already set up."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            url = normalize(user_input[CONF_URL])
+            if url is None:
+                errors[CONF_URL] = "invalid_url"
+            else:
+                try:
+                    info = await self._info(url)
+                except YasssError:
+                    errors["base"] = "cannot_connect"
+                else:
+                    if not info.get("server_id"):
+                        return self.async_abort(reason="too_old")
+                    await self.async_set_unique_id(info["server_id"])
+                    self._abort_if_unique_id_mismatch(reason="wrong_server")
+                    return self.async_update_reload_and_abort(entry, data_updates={CONF_URL: url})
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required(CONF_URL): str}), user_input or entry.data
+            ),
+            errors=errors,
+        )

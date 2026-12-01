@@ -1,0 +1,41 @@
+notify:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: yasss
+    title:
+      required: true
+      example: Someone is at the door
+      selector:
+        text:
+    message:
+      example: Front door
+      selector:
+        text:
+          multiline: true
+    camera:
+      selector:
+        entity:
+          domain: camera
+    image_url:
+      selector:
+        text:
+          type: url
+    duration:
+      default: 20
+      selector:
+        number:
+          min: 3
+          max: 300
+          unit_of_measurement: s
+    position:
+      default: top_right
+      selector:
+        select:
+          translation_key: position
+          options:
+            - top_right
+            - top_left
+            - bottom_right
+            - bottom_left
