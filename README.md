@@ -22,14 +22,19 @@ and restart.
 
 ## Set up
 
+You need a token from the Yasss server: on its admin page, **Access → New token**, name it
+"Home Assistant", and copy it (it is shown once).
+
 A Yasss server on your network announces itself, so Home Assistant offers it under
-**Settings → Devices & services → Discovered**. Press **Add**.
+**Settings → Devices & services → Discovered**. Press **Add** and paste the token.
 
-Or add it yourself: **Add integration → Yasss**, and give the server's address, such as
-`http://192.168.1.10:8080`. If the server moves, use **Reconfigure** on the entry; the
-integration checks it is the same server.
+Or add it yourself: **Add integration → Yasss**, with the server's address, such as
+`http://192.168.1.10:8080`, and the token. If the server moves, use **Reconfigure** on the
+entry; the integration checks it is the same server.
 
-There is nothing to configure in YAML.
+There is nothing to configure in YAML. If the token is revoked, or the server starts requiring
+sign-in and the entry has none yet, Home Assistant asks for a new one under **Settings →
+Devices & services**.
 
 ## Show on TVs
 
@@ -89,10 +94,12 @@ The TVs are read every 5 seconds.
 
 ## Security
 
-The Yasss server's API has no login: it is meant for a home network, as the TVs use it.
-Do not expose the server's port to the internet. The integration only talks to the
-address you gave or the one the server announced, sends nothing else anywhere, and
-stores only that address.
+Every request carries the token, and only to the server's own address: pictures are
+fetched by the integration itself from that address, never from elsewhere. The token is
+stored in Home Assistant's config entry, like other integrations' credentials, and never
+logged. The integration talks only to the address you gave or the one the server
+announced, and sends nothing anywhere else. The server's connection is plain HTTP on a
+home network: do not expose its port to the internet.
 
 ## Development
 

@@ -10,7 +10,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
-from .api import YasssError
+from .api import YasssAuthError, YasssError
 from .const import (
     ATTR_CAMERA,
     ATTR_CONFIG_ENTRY_ID,
@@ -61,6 +61,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for entry in entries:
             try:
                 await entry.runtime_data.client.notify(body)
+            except YasssAuthError:
+                entry.async_start_reauth(hass)
+                errors.append(f"{entry.title}: the server refused the token; enter a new one")
             except YasssError as err:
                 errors.append(f"{entry.title}: {err}")
         if errors:

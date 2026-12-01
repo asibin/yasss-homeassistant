@@ -6,7 +6,7 @@ from dataclasses import replace
 from ipaddress import ip_address
 
 from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_USER, SOURCE_ZEROCONF
-from homeassistant.const import CONF_URL
+from homeassistant.const import CONF_TOKEN, CONF_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.yasss.config_flow import normalize
 from custom_components.yasss.const import DOMAIN
 
-from .conftest import API, INFO, SERVER_ID, URL
+from .conftest import API, INFO, SERVER_ID, SIGNED_IN, TOKEN, URL
 
 DISCOVERY = ZeroconfServiceInfo(
     ip_address=ip_address("192.0.2.10"),
@@ -53,28 +53,42 @@ def test_normalize(given: str, expected: str | None) -> None:
 async def test_user_creates_entry(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """An address that answers is kept, under the server's identity."""
     aioclient_mock.get(f"{API}/info", json=INFO)
+    aioclient_mock.get(f"{API}/auth/session", json=SIGNED_IN)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["type"] is FlowResultType.FORM
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: "192.0.2.10:8080/"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_URL: "192.0.2.10:8080/", CONF_TOKEN: f" {TOKEN} "}
+    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"] == {CONF_URL: URL}
+    assert result["data"] == {CONF_URL: URL, CONF_TOKEN: TOKEN}
+    # The token was checked with the server, in its header.
+    checked = [c for c in aioclient_mock.mock_calls if str(c[1]).endswith("/auth/session")]
+    assert checked[0][3]["Authorization"] == f"Bearer {TOKEN}"
     assert result["result"].unique_id == SERVER_ID
 
 
 async def test_user_errors(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """A bad address, a server that does not answer, then one too old to have an identity."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: "ftp://x"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: "ftp://x", CONF_TOKEN: TOKEN})
     assert result["errors"] == {CONF_URL: "invalid_url"}
 
     aioclient_mock.get(f"{API}/info", status=500)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: URL})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: URL, CONF_TOKEN: TOKEN})
     assert result["errors"] == {"base": "cannot_connect"}
 
     aioclient_mock.clear_requests()
     aioclient_mock.get(f"{API}/info", json={"name": "old"})
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: URL})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: URL, CONF_TOKEN: TOKEN})
     assert result["errors"] == {"base": "too_old"}
+
+    # A token the server does not take, or refuses outright.
+    for answer in ({"json": {**SIGNED_IN, "signed_in": False}}, {"status": 401}):
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(f"{API}/info", json=INFO)
+        aioclient_mock.get(f"{API}/auth/session", **answer)
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: URL, CONF_TOKEN: "x"})
+        assert result["errors"] == {CONF_TOKEN: "invalid_auth"}
 
 
 async def test_user_already_configured(
@@ -83,8 +97,11 @@ async def test_user_already_configured(
     """The same server at a new address updates the entry instead of adding another."""
     entry.add_to_hass(hass)
     aioclient_mock.get("http://192.0.2.5:8080/api/v1/info", json=INFO)
+    aioclient_mock.get("http://192.0.2.5:8080/api/v1/auth/session", json=SIGNED_IN)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: "192.0.2.5:8080"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_URL: "192.0.2.5:8080", CONF_TOKEN: TOKEN}
+    )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_URL] == "http://192.0.2.5:8080"
@@ -93,14 +110,19 @@ async def test_user_already_configured(
 async def test_zeroconf(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """A server found on the network is added once confirmed."""
     aioclient_mock.get(f"{API}/info", json=INFO)
+    aioclient_mock.get(f"{API}/auth/session", json={**SIGNED_IN, "signed_in": False})
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_ZEROCONF}, data=DISCOVERY)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "zeroconf_confirm"
     assert result["description_placeholders"] == {"name": "Yasss on yasss-host", "url": URL}
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TOKEN: "wrong"})
+    assert result["errors"] == {CONF_TOKEN: "invalid_auth"}
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/auth/session", json=SIGNED_IN)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TOKEN: TOKEN})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Yasss on yasss-host"
-    assert result["data"] == {CONF_URL: URL}
+    assert result["data"] == {CONF_URL: URL, CONF_TOKEN: TOKEN}
 
 
 async def test_zeroconf_aborts(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
@@ -166,11 +188,13 @@ async def test_reconfigure(hass: HomeAssistant, aioclient_mock: AiohttpClientMoc
     assert result["reason"] == "too_old"
 
     aioclient_mock.get("http://192.0.2.5:8080/api/v1/info", json=INFO)
+    aioclient_mock.get("http://192.0.2.5:8080/api/v1/auth/session", json=SIGNED_IN)
     aioclient_mock.get("http://192.0.2.5:8080/api/v1/devices", json={"items": []})
     result = await entry.start_reconfigure_flow(hass)
+    # The token is kept when left empty.
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_URL: "192.0.2.5:8080"})
     assert result["reason"] == "reconfigure_successful"
-    assert entry.data[CONF_URL] == "http://192.0.2.5:8080"
+    assert entry.data == {CONF_URL: "http://192.0.2.5:8080", CONF_TOKEN: TOKEN}
 
 
 async def test_zeroconf_ignored(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
@@ -179,3 +203,20 @@ async def test_zeroconf_ignored(hass: HomeAssistant, aioclient_mock: AiohttpClie
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_ZEROCONF}, data=DISCOVERY)
     assert result["reason"] == "already_configured"
     assert aioclient_mock.call_count == 0
+
+
+async def test_reauth(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry) -> None:
+    """A refused token is replaced by a new one that the server takes."""
+    entry.add_to_hass(hass)
+    aioclient_mock.get(f"{API}/auth/session", json={**SIGNED_IN, "signed_in": False})
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TOKEN: "old"})
+    assert result["errors"] == {CONF_TOKEN: "invalid_auth"}
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/auth/session", json=SIGNED_IN)
+    aioclient_mock.get(f"{API}/devices", json={"items": []})
+    new = "yasss_" + "n" * 43
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TOKEN: new})
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_TOKEN] == new

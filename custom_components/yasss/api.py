@@ -30,6 +30,10 @@ class YasssError(Exception):
     """The server could not be reached, refused the request, or answered nonsense."""
 
 
+class YasssAuthError(YasssError):
+    """The server refused the token: missing, wrong or revoked."""
+
+
 def _str(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
@@ -121,11 +125,13 @@ def _problem(data: bytes | bytearray) -> str:
 class YasssClient:
     """Talks to one Yasss server over its HTTP API."""
 
-    def __init__(self, session: aiohttp.ClientSession, base_url: str) -> None:
-        """Keep the session Home Assistant shares and the server's address."""
+    def __init__(self, session: aiohttp.ClientSession, base_url: str, token: str | None = None) -> None:
+        """Keep the session Home Assistant shares, the server's address and the token for it."""
         self._session = session
         self.base_url = base_url.rstrip("/")
         self._base = URL(self.base_url)
+        # Sent only to this server: every request here goes to base_url.
+        self._headers = {"Authorization": f"Bearer {token}"} if token else {}
 
     def url(self, path: str | None) -> str | None:
         """The full address of a picture the server gives; None unless it is under the server's API."""
@@ -142,8 +148,10 @@ class YasssClient:
         if given.origin() != self._base.origin() or self.url(given.raw_path_qs) != url:
             raise YasssError("the picture is not on the server")
         try:
-            async with self._session.get(url, timeout=TIMEOUT, allow_redirects=False) as resp:
+            async with self._session.get(url, timeout=TIMEOUT, allow_redirects=False, headers=self._headers) as resp:
                 data = await _read(resp, MAX_IMAGE, "GET picture")
+                if resp.status == 401:
+                    raise YasssAuthError("GET picture: the server refused the token")
                 content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                 if resp.status != 200:
                     raise YasssError(f"GET picture: {resp.status}")
@@ -156,9 +164,16 @@ class YasssClient:
     async def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         try:
             async with self._session.request(
-                method, f"{self.base_url}{API_PATH}{path}", json=body, timeout=TIMEOUT, allow_redirects=False
+                method,
+                f"{self.base_url}{API_PATH}{path}",
+                json=body,
+                timeout=TIMEOUT,
+                allow_redirects=False,
+                headers=self._headers,
             ) as resp:
                 data = await _read(resp, MAX_BODY, f"{method} {path}")
+                if resp.status == 401:
+                    raise YasssAuthError(f"{method} {path}: the server refused the token")
                 if resp.status >= 400:
                     raise YasssError(f"{method} {path}: {resp.status} {_problem(data)}".strip())
                 if resp.status >= 300:
@@ -182,6 +197,11 @@ class YasssClient:
         """The server's name and lasting identity."""
         data = await self._object("GET", "/info")
         return {"name": _str(data.get("name")), "server_id": valid_id(data.get("server_id"))}
+
+    async def signed_in(self) -> bool:
+        """Whether the server takes this client's token (GET /auth/session)."""
+        data = await self._object("GET", "/auth/session")
+        return data.get("signed_in") is True
 
     async def devices(self) -> list[dict[str, Any]]:
         """Every TV the server knows, with whether it is on and what it plays."""

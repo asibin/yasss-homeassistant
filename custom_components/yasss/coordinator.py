@@ -7,9 +7,10 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import YasssClient, YasssError
+from .api import YasssAuthError, YasssClient, YasssError
 from .const import DOMAIN, SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,6 +32,9 @@ class YasssCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         try:
             devices = await self.client.devices()
+        except YasssAuthError as err:
+            # Revoked, or sign-in now required: Home Assistant asks for a new token.
+            raise ConfigEntryAuthFailed(str(err)) from err
         except YasssError as err:
             raise UpdateFailed(str(err)) from err
         playing = {d["playing"]["item_id"] for d in devices if d["playing"]}

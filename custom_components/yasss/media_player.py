@@ -21,7 +21,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import YasssConfigEntry
-from .api import YasssError, valid_id
+from .api import YasssAuthError, YasssError, valid_id
 from .const import DOMAIN
 from .coordinator import YasssCoordinator
 
@@ -219,12 +219,17 @@ class YasssTV(CoordinatorEntity[YasssCoordinator], MediaPlayerEntity):
             return None
         poster = self.coordinator.item(playing["item_id"]).get("poster")
         # A card's size: the server resizes, so the full picture (several MB) is not sent.
-        return self.coordinator.client.url(f"{poster}?w=500" if poster and "?" not in poster else poster)
+        if not poster:
+            return None
+        return self.coordinator.client.url(f"{poster}{'&' if '?' in poster else '?'}w=500")
 
     async def _send(self, command: str, **fields: Any) -> None:
         name = self._device.get("name") or self.device_id
         try:
             reached = await self.coordinator.client.command({"devices": [self.device_id], "command": command, **fields})
+        except YasssAuthError as err:
+            self.coordinator.config_entry.async_start_reauth(self.hass)
+            raise HomeAssistantError(f"{name}: the Yasss server refused the token; enter a new one") from err
         except YasssError as err:
             raise HomeAssistantError(f"{name}: {err}") from err
         if self.device_id not in reached:

@@ -4,24 +4,53 @@
     "step": {
       "user": {
         "title": "Connect to Yasss",
-        "description": "The address of your Yasss server, as the TVs reach it.",
-        "data": { "url": "Address" },
-        "data_description": { "url": "For example http://192.168.1.10:8080" }
+        "description": "The address of your Yasss server, as the TVs reach it, and a token from its admin page (Access → New token).",
+        "data": {
+          "url": "Address",
+          "token": "Token"
+        },
+        "data_description": {
+          "url": "For example http://192.168.1.10:8080",
+          "token": "A token from the Yasss admin page: Access → New token. It starts with yasss_."
+        }
       },
       "zeroconf_confirm": {
         "title": "Yasss found",
-        "description": "Add {name} at {url}?"
+        "description": "Add {name} at {url}? Make a token on its admin page (Access → New token) and paste it here.",
+        "data": {
+          "token": "Token"
+        },
+        "data_description": {
+          "token": "A token from the Yasss admin page: Access → New token. It starts with yasss_."
+        }
       },
       "reconfigure": {
         "title": "Change the address",
-        "data": { "url": "Address" },
-        "data_description": { "url": "For example http://192.168.1.10:8080" }
+        "data": {
+          "url": "Address",
+          "token": "Token"
+        },
+        "data_description": {
+          "url": "For example http://192.168.1.10:8080",
+          "token": "Leave empty to keep the current token."
+        }
+      },
+      "reauth_confirm": {
+        "title": "New token for {name}",
+        "description": "The Yasss server at {url} refused the integration's token: it was revoked, or sign-in became required. Make a new token on its admin page (Access → New token) and paste it here.",
+        "data": {
+          "token": "Token"
+        },
+        "data_description": {
+          "token": "A token from the Yasss admin page: Access → New token. It starts with yasss_."
+        }
       }
     },
     "error": {
       "cannot_connect": "The server did not answer at this address.",
       "invalid_url": "Give an http or https address with a host and an optional port, such as http://192.168.1.10:8080.",
-      "too_old": "This server is too old. Update Yasss and try again."
+      "too_old": "This server is too old. Update Yasss and try again.",
+      "invalid_auth": "The server did not take this token. Check it was copied whole, and that it was not revoked."
     },
     "abort": {
       "already_configured": "This server is already set up.",
@@ -29,7 +58,8 @@
       "cannot_connect": "The server did not answer.",
       "too_old": "This server is too old. Update Yasss and try again.",
       "reconfigure_successful": "The address was changed.",
-      "wrong_server": "That address belongs to a different Yasss server."
+      "wrong_server": "That address belongs to a different Yasss server.",
+      "reauth_successful": "The new token works."
     }
   },
   "services": {
@@ -37,13 +67,34 @@
       "name": "Show on TVs",
       "description": "Shows a notification on every TV running Yasss, with a camera's live picture or an image if given. Playback carries on.",
       "fields": {
-        "config_entry_id": { "name": "Server", "description": "The Yasss server; every one when left out." },
-        "title": { "name": "Title", "description": "The notification's first line." },
-        "message": { "name": "Message", "description": "More text under the title." },
-        "camera": { "name": "Camera", "description": "A camera whose live picture is shown. The server reads it through its own Home Assistant connection." },
-        "image_url": { "name": "Image address", "description": "A picture to show instead of a camera; each TV loads it itself." },
-        "duration": { "name": "Duration", "description": "How long it stays on screen." },
-        "position": { "name": "Position", "description": "The corner it shows in." }
+        "config_entry_id": {
+          "name": "Server",
+          "description": "The Yasss server; every one when left out."
+        },
+        "title": {
+          "name": "Title",
+          "description": "The notification's first line."
+        },
+        "message": {
+          "name": "Message",
+          "description": "More text under the title."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "A camera whose live picture is shown. The server reads it through its own Home Assistant connection."
+        },
+        "image_url": {
+          "name": "Image address",
+          "description": "A picture to show instead of a camera; each TV loads it itself."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long it stays on screen."
+        },
+        "position": {
+          "name": "Position",
+          "description": "The corner it shows in."
+        }
       }
     }
   },

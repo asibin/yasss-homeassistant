@@ -15,6 +15,7 @@ from homeassistant.components.media_player import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     ATTR_ENTITY_ID,
+    CONF_URL,
     SERVICE_MEDIA_PAUSE,
     SERVICE_MEDIA_PLAY,
     SERVICE_MEDIA_SEEK,
@@ -35,7 +36,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.yasss import async_remove_config_entry_device
 from custom_components.yasss.const import DOMAIN
 
-from .conftest import API, INFO, MOVIE, PLAYING, SERVER_ID, devices
+from .conftest import API, INFO, MOVIE, PLAYING, SERVER_ID, TOKEN, URL, devices
 
 TV = "media_player.living_room_tv"
 
@@ -270,3 +271,28 @@ async def test_entity_id_renamed(
     assert hass.states.get("media_player.den").attributes["friendly_name"] == "Den TV"
     assert len(er.async_entries_for_config_entry(er.async_get(hass), loaded.entry_id)) == 1
     assert "already exists" not in caplog.text
+
+
+async def test_token_sent_and_refusal_asks_again(
+    hass: HomeAssistant, loaded: MockConfigEntry, server: AiohttpClientMocker
+) -> None:
+    """Every request carries the token; a 401 makes Home Assistant ask for a new one."""
+    assert all(c[3]["Authorization"] == f"Bearer {TOKEN}" for c in server.mock_calls)
+    server.clear_requests()
+    server.get(f"{API}/devices", status=401)
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [f["context"]["source"] for f in flows] == ["reauth"]
+
+
+async def test_entry_without_token_asks_for_one(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """An entry made before the server had sign-in starts by asking for a token."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=SERVER_ID, data={CONF_URL: URL})
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert aioclient_mock.call_count == 0
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [f["context"]["source"] for f in flows] == ["reauth"]

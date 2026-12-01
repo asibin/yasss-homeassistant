@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.const import CONF_URL
+from homeassistant.const import CONF_TOKEN, CONF_URL
 from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -15,6 +15,10 @@ from custom_components.yasss.const import DOMAIN
 URL = "http://192.0.2.10:8080"
 API = f"{URL}/api/v1"
 SERVER_ID = "srv0000000000001"
+
+# A made-up token in the server's format.
+TOKEN = "yasss_" + "t" * 43
+SIGNED_IN = {"signed_in": True, "admin": False, "required": True, "admin_key_set": True}
 
 INFO = {"name": "mediaserver", "server_id": SERVER_ID, "version": "1.0"}
 
@@ -60,13 +64,16 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 @pytest.fixture
 def entry() -> MockConfigEntry:
     """A server already set up."""
-    return MockConfigEntry(domain=DOMAIN, title="mediaserver", unique_id=SERVER_ID, data={CONF_URL: URL})
+    return MockConfigEntry(
+        domain=DOMAIN, title="mediaserver", unique_id=SERVER_ID, data={CONF_URL: URL, CONF_TOKEN: TOKEN}
+    )
 
 
 @pytest.fixture
 def server(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
     """A server with one TV playing a film."""
     aioclient_mock.get(f"{API}/info", json=INFO)
+    aioclient_mock.get(f"{API}/auth/session", json=SIGNED_IN)
     aioclient_mock.get(f"{API}/devices", json=devices(PLAYING))
     aioclient_mock.get(f"{API}/items/{MOVIE['id']}", json=MOVIE)
     aioclient_mock.post(f"{API}/devices/commands", json={"reached": ["tv00000000000001"], "not_reached": []})
