@@ -139,13 +139,38 @@ async def test_zeroconf_aborts(hass: HomeAssistant, aioclient_mock: AiohttpClien
 async def test_zeroconf_updates_address(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
 ) -> None:
-    """A known server announced at a new address moves its entry there once it answers as itself."""
+    """A known server announced at a new address moves there once the owner confirms; no token before that."""
     entry.add_to_hass(hass)
-    aioclient_mock.get("http://192.0.2.7:8080/api/v1/info", json=INFO)
+    new = "http://192.0.2.7:8080"
+    aioclient_mock.get(f"{new}/api/v1/info", json=INFO)
+    aioclient_mock.get(f"{new}/api/v1/auth/session", json=SIGNED_IN)
     moved = replace(DISCOVERY, ip_address=ip_address("192.0.2.7"), ip_addresses=[ip_address("192.0.2.7")])
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_ZEROCONF}, data=moved)
-    assert result["reason"] == "already_configured"
-    assert entry.data[CONF_URL] == "http://192.0.2.7:8080"
+    assert result["step_id"] == "moved_confirm"
+    assert entry.data[CONF_URL] == URL
+    assert all("Authorization" not in (c[3] or {}) for c in aioclient_mock.mock_calls)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["reason"] == "moved"
+    assert entry.data[CONF_URL] == new
+
+
+async def test_zeroconf_impostor_with_the_same_id(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, entry: MockConfigEntry
+) -> None:
+    """A host copying the server's public /info gets no token unless the owner confirms, and keeps none if refused."""
+    entry.add_to_hass(hass)
+    fake = "http://192.0.2.66:8080"
+    aioclient_mock.get(f"{fake}/api/v1/info", json=INFO)
+    aioclient_mock.get(f"{fake}/api/v1/auth/session", json={**SIGNED_IN, "signed_in": False})
+    impostor = replace(DISCOVERY, ip_address=ip_address("192.0.2.66"), ip_addresses=[ip_address("192.0.2.66")])
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_ZEROCONF}, data=impostor)
+    assert result["step_id"] == "moved_confirm"
+    assert all("Authorization" not in (c[3] or {}) for c in aioclient_mock.mock_calls)
+    assert entry.data[CONF_URL] == URL
+    # Even confirmed, an address that does not take the token is not moved to.
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["errors"] == {"base": "moved_refused"}
+    assert entry.data[CONF_URL] == URL
 
 
 async def test_zeroconf_impostor(

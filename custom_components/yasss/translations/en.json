@@ -44,13 +44,18 @@
         "data_description": {
           "token": "A token from the Yasss admin page: Access → New token. It starts with yasss_."
         }
+      },
+      "moved_confirm": {
+        "title": "Yasss moved?",
+        "description": "{name} was at {old} and is now announced at {url}. Move it there? Confirm only if you know the server's address changed: anyone on the network can announce a server. The token is sent to the new address only after you confirm."
       }
     },
     "error": {
       "cannot_connect": "The server did not answer at this address.",
       "invalid_url": "Give an http or https address with a host and an optional port, such as http://192.168.1.10:8080.",
       "too_old": "This server is too old. Update Yasss and try again.",
-      "invalid_auth": "The server did not take this token. Check it was copied whole, and that it was not revoked."
+      "invalid_auth": "The server did not take this token. Check it was copied whole, and that it was not revoked.",
+      "moved_refused": "The server at the new address did not take the integration's token. It may not be your server."
     },
     "abort": {
       "already_configured": "This server is already set up.",
@@ -59,7 +64,8 @@
       "too_old": "This server is too old. Update Yasss and try again.",
       "reconfigure_successful": "The address was changed.",
       "wrong_server": "That address belongs to a different Yasss server.",
-      "reauth_successful": "The new token works."
+      "reauth_successful": "The new token works.",
+      "moved": "The server's address was changed."
     }
   },
   "services": {

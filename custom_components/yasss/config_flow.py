@@ -7,7 +7,7 @@ from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urlsplit
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_TOKEN, CONF_URL
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
@@ -58,6 +58,7 @@ class YasssConfigFlow(ConfigFlow, domain=DOMAIN):
         """Nothing found yet."""
         self._url: str | None = None
         self._name: str | None = None
+        self._moving: ConfigEntry | None = None
 
     async def _info(self, url: str) -> dict[str, Any]:
         return await YasssClient(async_get_clientsession(self.hass), url).info()
@@ -133,11 +134,34 @@ class YasssConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="cannot_connect")
         if info.get("server_id") != server_id:
             return self.async_abort(reason="cannot_connect")
-        self._abort_if_unique_id_configured(updates={CONF_URL: url})
         self._url = url
+        if known is not None:
+            # Anyone can answer /info with the server's public ID; the token goes to
+            # an announced address only once the owner confirms the move (AUTH-14).
+            self._moving = known
+            self.context["title_placeholders"] = {"name": known.title}
+            return await self.async_step_moved_confirm()
         self._name = discovery_info.name.removesuffix(f".{discovery_info.type}") or info.get("name") or "Yasss"
         self.context["title_placeholders"] = {"name": self._name}
         return await self.async_step_zeroconf_confirm()
+
+    async def async_step_moved_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The server was announced at a new address: move there once the owner says so."""
+        entry, url = self._moving, self._url
+        if entry is None or url is None:
+            return self.async_abort(reason="cannot_connect")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            token = entry.data.get(CONF_TOKEN, "")
+            if error := await self._token_error(url, token):
+                errors["base"] = "moved_refused" if error == "invalid_auth" else error
+            else:
+                return self.async_update_reload_and_abort(entry, data_updates={CONF_URL: url}, reason="moved")
+        return self.async_show_form(
+            step_id="moved_confirm",
+            description_placeholders={"name": entry.title, "old": entry.data.get(CONF_URL, ""), "url": url},
+            errors=errors,
+        )
 
     async def async_step_zeroconf_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for a token before adding the server found."""

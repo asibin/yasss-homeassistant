@@ -29,8 +29,10 @@ A Yasss server on your network announces itself, so Home Assistant offers it und
 **Settings → Devices & services → Discovered**. Press **Add** and paste the token.
 
 Or add it yourself: **Add integration → Yasss**, with the server's address, such as
-`http://192.168.1.10:8080`, and the token. If the server moves, use **Reconfigure** on the
-entry; the integration checks it is the same server.
+`http://192.168.1.10:8080`, and the token. If the server moves, Home Assistant offers to
+follow it when it announces itself at the new address; confirm only if you know its address
+changed, since anyone on the network can announce a server. The token is sent to the new
+address only after you confirm. **Reconfigure** on the entry changes the address by hand.
 
 There is nothing to configure in YAML. If the token is revoked, or the server starts requiring
 sign-in and the entry has none yet, Home Assistant asks for a new one under **Settings →
