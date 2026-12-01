@@ -1,5 +1,10 @@
 {
   "services": {
-    "notify": { "service": "mdi:television-ambient-light" }
+    "notify": {
+      "service": "mdi:television-ambient-light"
+    },
+    "update_tile": {
+      "service": "mdi:view-dashboard-edit"
+    }
   }
 }

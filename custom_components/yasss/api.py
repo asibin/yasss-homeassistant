@@ -34,6 +34,10 @@ class YasssAuthError(YasssError):
     """The server refused the token: missing, wrong or revoked."""
 
 
+class YasssNotFound(YasssError):
+    """The server has no such thing (404)."""
+
+
 def _str(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
@@ -174,6 +178,8 @@ class YasssClient:
                 data = await _read(resp, MAX_BODY, f"{method} {path}")
                 if resp.status == 401:
                     raise YasssAuthError(f"{method} {path}: the server refused the token")
+                if resp.status == 404:
+                    raise YasssNotFound(f"{method} {path}: 404 {_problem(data)}".strip())
                 if resp.status >= 400:
                     raise YasssError(f"{method} {path}: {resp.status} {_problem(data)}".strip())
                 if resp.status >= 300:
@@ -217,6 +223,23 @@ class YasssClient:
     async def notify(self, body: dict[str, Any]) -> None:
         """Shows a notification on every TV, a camera in it when given."""
         await self._request("POST", "/notify", body)
+
+    async def dashboards(self) -> list[dict[str, str]]:
+        """The token's profile's dashboards: each one's ID and name."""
+        items = (await self._object("GET", "/dashboards")).get("items")
+        if not isinstance(items, list):
+            raise YasssError("GET /dashboards: the answer has no list of dashboards")
+        out = []
+        for raw in items:
+            if isinstance(raw, dict) and (board_id := valid_id(raw.get("id"))) and (name := _str(raw.get("name"))):
+                out.append({"id": board_id, "name": name})
+        return out
+
+    async def update_tile(self, dashboard_id: str, tile: str, body: dict[str, Any]) -> None:
+        """Replaces a pushed tile's data (the server's DASH-17)."""
+        await self._request(
+            "PUT", f"/dashboards/{quote(dashboard_id, safe='')}/tiles/{quote(tile, safe='')}/data", body
+        )
 
     async def command(self, body: dict[str, Any]) -> list[str]:
         """Sends a command to TVs; the IDs of those it reached."""

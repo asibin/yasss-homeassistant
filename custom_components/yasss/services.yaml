@@ -39,3 +39,42 @@ notify:
             - top_left
             - bottom_right
             - bottom_left
+
+update_tile:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: yasss
+    dashboard:
+      required: true
+      example: Home
+      selector:
+        text:
+    tile:
+      required: true
+      example: office-temperature
+      selector:
+        text:
+    value:
+      example: "21.5"
+      selector:
+        text:
+    unit:
+      example: °C
+      selector:
+        text:
+    label:
+      example: Office
+      selector:
+        text:
+    headline:
+      example: Backups done
+      selector:
+        text:
+    lines:
+      selector:
+        object:
+    entries:
+      selector:
+        object:

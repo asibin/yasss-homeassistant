@@ -8,6 +8,9 @@ Connects Home Assistant to a [Yasss](https://github.com/asibin) media server:
 - **Show on TVs.** A `yasss.notify` action puts a notification on every TV, with a
   camera's live picture if you name one. Playback carries on underneath it. Made for
   doorbells.
+- **Feed dashboard tiles.** A `yasss.update_tile` action sends a value, a line of text or a
+  list to a tile of a Yasss dashboard, for anything Yasss's own Home Assistant tiles do not
+  read by themselves.
 
 ## Install
 
@@ -80,6 +83,34 @@ actions:
       duration: 20
 mode: single
 ```
+
+## Feed a dashboard tile
+
+Yasss dashboards are screens of tiles in the TVs' menu, laid out on the server's admin page.
+Tiles can read Home Assistant entities by themselves; a tile that takes pushes can also be fed
+from an automation:
+
+```yaml
+action: yasss.update_tile
+data:
+  dashboard: Home            # its name, or its ID
+  tile: office-temperature   # the tile's key, as the dashboard editor shows it
+  value: "{{ states('sensor.office_temperature') }}"
+  unit: °C
+```
+
+| Field | For |
+| --- | --- |
+| `value` | A value tile (a number, or a word of up to 40 bytes) or a value with a line (a number, added to its line). A number a template gives as text is sent as a number. |
+| `unit`, `label` | Shown after and under the value. |
+| `headline`, `lines` | A text tile: a headline and up to 6 lines. |
+| `entries` | A list tile: up to 20, each a `title` and a `line`, shown one at a time. |
+| `config_entry_id` | One server, when you have several; every server when left out. |
+
+The dashboard is found by name among the dashboards of the profile the token belongs to (the
+owner's for an integration token); any profile's can be given by its ID. The server takes at
+most 60 pushes a minute per dashboard, and refuses a field the tile's type does not take: the
+reason shows in the automation's trace.
 
 ## Media players
 

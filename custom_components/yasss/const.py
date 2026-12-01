@@ -25,3 +25,14 @@ ATTR_POSITION: Final = "position"
 
 POSITIONS: Final = ["top_right", "top_left", "bottom_right", "bottom_left"]
 DEFAULT_DURATION: Final = 20
+
+# The update_tile action and its fields (the server's DASH-19).
+SERVICE_UPDATE_TILE: Final = "update_tile"
+ATTR_DASHBOARD: Final = "dashboard"
+ATTR_TILE: Final = "tile"
+ATTR_VALUE: Final = "value"
+ATTR_UNIT: Final = "unit"
+ATTR_LABEL: Final = "label"
+ATTR_HEADLINE: Final = "headline"
+ATTR_LINES: Final = "lines"
+ATTR_ENTRIES: Final = "entries"

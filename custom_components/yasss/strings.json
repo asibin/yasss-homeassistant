@@ -102,6 +102,48 @@
           "description": "The corner it shows in."
         }
       }
+    },
+    "update_tile": {
+      "name": "Update a dashboard tile",
+      "description": "Sends data to a tile of a Yasss dashboard that takes pushes: a value tile, a value with a line, a text tile or a list. The TVs showing it change at once.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Server",
+          "description": "The Yasss server; every one when left out."
+        },
+        "dashboard": {
+          "name": "Dashboard",
+          "description": "The dashboard's name, or its ID from the admin page."
+        },
+        "tile": {
+          "name": "Tile",
+          "description": "The tile's key, as the admin page's dashboard editor shows it."
+        },
+        "value": {
+          "name": "Value",
+          "description": "A value or line tile's number, or a value tile's word."
+        },
+        "unit": {
+          "name": "Unit",
+          "description": "Shown after the value, such as °C."
+        },
+        "label": {
+          "name": "Label",
+          "description": "A line under the value."
+        },
+        "headline": {
+          "name": "Headline",
+          "description": "A text tile's first line."
+        },
+        "lines": {
+          "name": "Lines",
+          "description": "A text tile's lines under the headline, at most 6."
+        },
+        "entries": {
+          "name": "Entries",
+          "description": "A list tile's entries, at most 20, each a title and a line, shown one at a time."
+        }
+      }
     }
   },
   "selector": {
