@@ -14,7 +14,7 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -104,9 +104,14 @@ class YasssTV(CoordinatorEntity[YasssCoordinator], MediaPlayerEntity):
         super()._handle_coordinator_update()
 
     async def async_will_remove_from_hass(self) -> None:
-        """A deleted TV is added again if the server lists it again."""
+        """A deleted TV is added again if the server lists it again.
+
+        Renaming the entity ID or reloading also removes the entity, to add it again at
+        once; only a deletion leaves no registry entry behind.
+        """
         await super().async_will_remove_from_hass()
-        self._forget(self.device_id)
+        if not er.async_get(self.hass).async_get_entity_id("media_player", DOMAIN, self._attr_unique_id or ""):
+            self._forget(self.device_id)
 
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
         """The poster, fetched without following redirects, bounded in size, and only if it is a picture."""

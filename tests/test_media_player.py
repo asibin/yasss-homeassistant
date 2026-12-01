@@ -27,7 +27,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
@@ -252,3 +252,21 @@ async def test_remove_device_while_server_down(
         config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"{SERVER_ID}_tv00000000000001")}
     )
     assert await async_remove_config_entry_device(hass, entry, device)
+
+
+async def test_entity_id_renamed(
+    hass: HomeAssistant, loaded: MockConfigEntry, server: AiohttpClientMocker, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Renaming the entity ID re-adds the same entity, not a second one, and names still follow the server."""
+    er.async_get(hass).async_update_entity(TV, new_entity_id="media_player.den")
+    await hass.async_block_till_done()
+    renamed = devices(PLAYING)
+    renamed["items"][0]["name"] = "Den TV"
+    server.clear_requests()
+    server.get(f"{API}/devices", json=renamed)
+    server.get(f"{API}/items/{MOVIE['id']}", json=MOVIE)
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("media_player.den").attributes["friendly_name"] == "Den TV"
+    assert len(er.async_entries_for_config_entry(er.async_get(hass), loaded.entry_id)) == 1
+    assert "already exists" not in caplog.text
