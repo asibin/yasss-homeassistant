@@ -69,11 +69,13 @@ class YasssScreen(YasssEntity, ImageEntity):
         """The picture, fetched from the server the first time it is asked for."""
         if self._picture and (self._picture[0] == self._at or self._at is None):
             return self._picture[1]
+        # Labelled with the screenshot_at asked for: a newer one may come while it is fetched.
+        at = self._at
         try:
             data, content_type = await self.coordinator.client.screenshot(self.device_id)
         except YasssError:
             # Expired on the server, or not reachable: the last picture, if any.
             return self._picture[1] if self._picture else None
         self._attr_content_type = content_type
-        self._picture = (self._at or "", data)
+        self._picture = (at or "", data)
         return data

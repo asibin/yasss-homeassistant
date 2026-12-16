@@ -96,7 +96,11 @@ class YasssCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
 
     async def take_screenshot(self, device_id: str) -> None:
         """Asks a TV for a picture of its screen and waits until the server has it."""
-        before = (self.data or {}).get(device_id, {}).get("screenshot_at")
+        # The server's own, not the last poll's: one taken since then is not this one.
+        try:
+            before = (await self.client.device(device_id))["screenshot_at"]
+        except YasssError as err:
+            raise self._failed(device_id, err, "screenshot") from err
         await self.command(device_id, "screenshot")
         loop = asyncio.get_running_loop()
         until = loop.time() + SCREENSHOT_WAIT

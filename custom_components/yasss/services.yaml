@@ -84,8 +84,6 @@ press_key:
     entity:
       integration: yasss
       domain: media_player
-    device:
-      integration: yasss
   fields:
     key:
       required: true
@@ -110,8 +108,6 @@ queue:
     entity:
       integration: yasss
       domain: media_player
-    device:
-      integration: yasss
   fields:
     item_id:
       required: true
@@ -141,8 +137,6 @@ play_playlist:
     entity:
       integration: yasss
       domain: media_player
-    device:
-      integration: yasss
   fields:
     playlist_id:
       required: true
