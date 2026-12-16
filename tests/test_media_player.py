@@ -28,7 +28,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
@@ -269,7 +269,8 @@ async def test_entity_id_renamed(
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get("media_player.den").attributes["friendly_name"] == "Den TV"
-    assert len(er.async_entries_for_config_entry(er.async_get(hass), loaded.entry_id)) == 1
+    entries = er.async_entries_for_config_entry(er.async_get(hass), loaded.entry_id)
+    assert len([e for e in entries if e.domain == "media_player"]) == 1
     assert "already exists" not in caplog.text
 
 
@@ -296,3 +297,96 @@ async def test_entry_without_token_asks_for_one(hass: HomeAssistant, aioclient_m
     assert aioclient_mock.call_count == 0
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert [f["context"]["source"] for f in flows] == ["reauth"]
+
+
+RICH = {
+    **PLAYING,
+    "title": "The Long Night",
+    "show_title": "Some Show",
+    "artwork": {"poster": "/api/v1/images/img0000000000002"},
+    "duration_ms": 3_600_500,
+    "method": "direct",
+    "video": {"width": 3840, "height": 2160, "codec": "hevc", "hdr": "dolby_vision"},
+    "audio": {"codec": "eac3", "channels": 6},
+    "subtitle": "en",
+}
+
+
+async def test_richer_now_playing(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A newer server's playing card: its show, length and poster win over the title's, and how it plays."""
+    listing = devices(RICH)
+    listing["items"][0]["profile"] = "mom"
+    aioclient_mock.get(f"{API}/info", json=INFO)
+    aioclient_mock.get(f"{API}/devices", json=listing)
+    aioclient_mock.get(f"{API}/items/{MOVIE['id']}", json=MOVIE)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    attributes = hass.states.get(TV).attributes
+    assert attributes[ATTR_MEDIA_TITLE] == "The Long Night"
+    assert attributes["media_series_title"] == "Some Show"
+    assert attributes[ATTR_MEDIA_DURATION] == 3600
+    assert attributes["profile"] == "mom"
+    assert attributes["playback_method"] == "direct"
+    assert attributes["video_resolution"] == "3840x2160"
+    assert attributes["hdr"] == "dolby_vision"
+    assert attributes["audio_channels"] == 6
+    assert attributes["subtitle_language"] == "en"
+    entity = hass.data["entity_components"]["media_player"].get_entity(TV)
+    assert entity.media_image_url == f"{API}/images/img0000000000002?w=500"
+
+
+async def setup_in_area(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, area_id: str | None
+) -> None:
+    listing = devices()
+    if area_id:
+        listing["items"][0]["area_id"] = area_id
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/info", json=INFO)
+    aioclient_mock.get(f"{API}/devices", json=listing)
+    if entry.state is ConfigEntryState.LOADED:
+        await entry.runtime_data.async_refresh()
+    else:
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+def tv_device(hass: HomeAssistant, entry: MockConfigEntry) -> dr.DeviceEntry:
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    return device
+
+
+async def test_area_from_server(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The server's room puts a TV with no area in that area; an area set in Home Assistant stays."""
+    living = ar.async_get(hass).async_create("Living room")
+    office = ar.async_get(hass).async_create("Office")
+    await setup_in_area(hass, entry, aioclient_mock, living.id)
+    assert tv_device(hass, entry).area_id == living.id
+
+    # Set in Home Assistant: the server's change of room does not override it.
+    dr.async_get(hass).async_update_device(tv_device(hass, entry).id, area_id=office.id)
+    await setup_in_area(hass, entry, aioclient_mock, "kitchen")
+    await setup_in_area(hass, entry, aioclient_mock, living.id)
+    assert tv_device(hass, entry).area_id == office.id
+
+    # Cleared in Home Assistant: it stays cleared until the server's room changes.
+    dr.async_get(hass).async_update_device(tv_device(hass, entry).id, area_id=None)
+    await setup_in_area(hass, entry, aioclient_mock, living.id)
+    assert tv_device(hass, entry).area_id is None
+    await setup_in_area(hass, entry, aioclient_mock, office.id)
+    assert tv_device(hass, entry).area_id == office.id
+
+
+async def test_area_unknown_to_home_assistant(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A room Home Assistant does not have is not made."""
+    await setup_in_area(hass, entry, aioclient_mock, "attic")
+    assert tv_device(hass, entry).area_id is None
+    assert ar.async_get(hass).async_get_area("attic") is None

@@ -36,3 +36,26 @@ ATTR_LABEL: Final = "label"
 ATTR_HEADLINE: Final = "headline"
 ATTR_LINES: Final = "lines"
 ATTR_ENTRIES: Final = "entries"
+
+# The keys of a TV's remote the server presses in the app (DeviceCommand.key).
+KEYS: Final = ["up", "down", "left", "right", "ok", "back", "home", "play_pause", "rewind", "fast_forward"]
+
+# The TV actions and their fields.
+SERVICE_PRESS_KEY: Final = "press_key"
+SERVICE_QUEUE: Final = "queue"
+SERVICE_PLAY_PLAYLIST: Final = "play_playlist"
+ATTR_KEY: Final = "key"
+ATTR_ITEM_ID: Final = "item_id"
+ATTR_PROFILE: Final = "profile"
+ATTR_AT: Final = "at"
+ATTR_PLAY: Final = "play"
+ATTR_PLAYLIST_ID: Final = "playlist_id"
+
+QUEUE_AT: Final = ["end", "next"]
+
+# The profile a TV plays as when it has not said: the owner's.
+OWNER_PROFILE: Final = "owner"
+
+# How long a TV has to send a picture of its screen, and how often the server is asked for it.
+SCREENSHOT_WAIT: Final = 6.0
+SCREENSHOT_LOOK: Final = 0.3

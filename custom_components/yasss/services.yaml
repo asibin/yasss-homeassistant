@@ -78,3 +78,72 @@ update_tile:
     entries:
       selector:
         object:
+
+press_key:
+  target:
+    entity:
+      integration: yasss
+      domain: media_player
+  fields:
+    key:
+      required: true
+      example: ok
+      selector:
+        select:
+          translation_key: key
+          options:
+            - up
+            - down
+            - left
+            - right
+            - ok
+            - back
+            - home
+            - play_pause
+            - rewind
+            - fast_forward
+
+queue:
+  target:
+    entity:
+      integration: yasss
+      domain: media_player
+  fields:
+    item_id:
+      required: true
+      example: jymuhzx7wncnolrd
+      selector:
+        text:
+          multiple: true
+    at:
+      default: end
+      selector:
+        select:
+          translation_key: queue_at
+          options:
+            - end
+            - next
+    play:
+      default: false
+      selector:
+        boolean:
+    profile:
+      example: owner
+      selector:
+        text:
+
+play_playlist:
+  target:
+    entity:
+      integration: yasss
+      domain: media_player
+  fields:
+    playlist_id:
+      required: true
+      example: k3j2h4g5f6d7s8a9
+      selector:
+        text:
+    profile:
+      example: owner
+      selector:
+        text:

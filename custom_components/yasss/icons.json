@@ -1,10 +1,31 @@
 {
+  "entity": {
+    "button": {
+      "screenshot": {
+        "default": "mdi:monitor-screenshot"
+      }
+    },
+    "image": {
+      "screen": {
+        "default": "mdi:television"
+      }
+    }
+  },
   "services": {
     "notify": {
       "service": "mdi:television-ambient-light"
     },
     "update_tile": {
       "service": "mdi:view-dashboard-edit"
+    },
+    "press_key": {
+      "service": "mdi:remote-tv"
+    },
+    "queue": {
+      "service": "mdi:playlist-plus"
+    },
+    "play_playlist": {
+      "service": "mdi:playlist-play"
     }
   }
 }

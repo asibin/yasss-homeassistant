@@ -68,6 +68,18 @@
       "moved": "The server's address was changed."
     }
   },
+  "entity": {
+    "button": {
+      "screenshot": {
+        "name": "Take screenshot"
+      }
+    },
+    "image": {
+      "screen": {
+        "name": "Screen"
+      }
+    }
+  },
   "services": {
     "notify": {
       "name": "Show on TVs",
@@ -144,6 +156,52 @@
           "description": "A list tile's entries, at most 20, each a title and a line, shown one at a time."
         }
       }
+    },
+    "press_key": {
+      "name": "Press a key",
+      "description": "Presses a key of the TV's remote in the Yasss app. Other apps on the TV do not get it.",
+      "fields": {
+        "key": {
+          "name": "Key",
+          "description": "The key; Home opens the app's home screen."
+        }
+      }
+    },
+    "queue": {
+      "name": "Add to the play queue",
+      "description": "Adds titles to the play queue (Up next) of the profile the TV watches as, and plays it on the TV if asked. A show stands for its next episode.",
+      "fields": {
+        "item_id": {
+          "name": "Titles",
+          "description": "Yasss item IDs, as in a title page's address."
+        },
+        "at": {
+          "name": "Where",
+          "description": "At the end of the queue, or next."
+        },
+        "play": {
+          "name": "Play",
+          "description": "Play the queue on the TV from its top, as that profile."
+        },
+        "profile": {
+          "name": "Profile",
+          "description": "The profile's ID (owner for the owner's); the one the TV watches as when left out."
+        }
+      }
+    },
+    "play_playlist": {
+      "name": "Play a playlist",
+      "description": "Plays a Yasss playlist or mix on the TV as a profile. It takes the place of that profile's play queue.",
+      "fields": {
+        "playlist_id": {
+          "name": "Playlist",
+          "description": "The playlist's ID, as in its page's address."
+        },
+        "profile": {
+          "name": "Profile",
+          "description": "The profile's ID (owner for the owner's); the one the TV watches as when left out."
+        }
+      }
     }
   },
   "selector": {
@@ -153,6 +211,26 @@
         "top_left": "Top left",
         "bottom_right": "Bottom right",
         "bottom_left": "Bottom left"
+      }
+    },
+    "key": {
+      "options": {
+        "up": "Up",
+        "down": "Down",
+        "left": "Left",
+        "right": "Right",
+        "ok": "OK",
+        "back": "Back",
+        "home": "Home",
+        "play_pause": "Play/pause",
+        "rewind": "Rewind",
+        "fast_forward": "Fast forward"
+      }
+    },
+    "queue_at": {
+      "options": {
+        "end": "At the end",
+        "next": "Next"
       }
     }
   }
