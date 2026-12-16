@@ -4,7 +4,9 @@ Connects Home Assistant to a [Yasss](https://github.com/asibin) media server:
 
 - **Your TVs as media players.** Every TV running the Yasss app shows up with what it
   plays, its poster and position, and can be paused, resumed, stopped, sought, or told to
-  play a title.
+  play a title or a playlist.
+- **Remotes, queues and screens.** Press a TV's remote keys from automations or a `remote`
+  entity, add titles to its play queue, play a playlist, and take a picture of its screen.
 - **Show on TVs.** A `yasss.notify` action puts a notification on every TV, with a
   camera's live picture if you name one. Playback carries on underneath it. Made for
   doorbells.
@@ -121,9 +123,94 @@ reason shows in the automation's trace.
 | Playing / Paused | From the TV's last progress report. |
 
 `media_player.play_media` takes a Yasss item ID as `media_content_id` (the ID in the
-address of a title's page in the Yasss admin) and plays it from its saved place.
+address of a title's page in the Yasss admin) and plays it from its saved place. With
+`media_content_type: playlist`, it takes a playlist's ID and plays it as `yasss.play_playlist`
+does.
+
+Besides the media player's own, its attributes say the profile the TV watches as (`profile`)
+and, from newer servers, how the title plays: `playback_method` (direct, remux or
+transcode), `quality_preset`, `video_resolution`, `video_codec`, `hdr`, `audio_codec`,
+`audio_channels` and `subtitle_language`. A newer server's playing card also gives the
+episode's show, the length and the poster directly.
 
 The TVs are read every 5 seconds.
+
+### Rooms
+
+When a TV is put in a room on the Yasss admin page (a Home Assistant area), its device here
+goes into that area, as long as it is in no area in Home Assistant. An area you set or clear
+in Home Assistant is kept; the server's room is looked at again only when it changes there.
+
+## Each TV's other entities
+
+| Entity | Name | What it does |
+| --- | --- | --- |
+| Remote | `remote.<tv>` | On while the app is connected. `remote.send_command` presses keys by name, in turn: `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `play_pause`, `rewind`, `fast_forward`. `num_repeats` and `delay_secs` work; other apps on the TV do not get the keys. |
+| Button | `button.<tv>_take_screenshot` | Asks the TV for a picture of its screen and waits, a few seconds at most, until the server has it. |
+| Image | `image.<tv>_screen` | The last picture of the TV's screen: what the Yasss app shows, with the video's frame when it plays. Fetched only when looked at, never polled. A picture taken on the admin page shows here too, within 5 seconds. The server keeps it 10 minutes; the last one fetched stays here. |
+
+```yaml
+action: remote.send_command
+target:
+  entity_id: remote.living_room_tv
+data:
+  command: [down, down, ok]
+```
+
+## TV actions
+
+These target Yasss TVs: their media players or their devices.
+
+### Press a key
+
+```yaml
+action: yasss.press_key
+target:
+  entity_id: media_player.living_room_tv
+data:
+  key: play_pause
+```
+
+`key` is one of `up`, `down`, `left`, `right`, `ok`, `back`, `home` (the app's home screen),
+`play_pause`, `rewind` and `fast_forward`.
+
+### Add to the play queue
+
+```yaml
+action: yasss.queue
+target:
+  entity_id: media_player.living_room_tv
+data:
+  item_id: [jymuhzx7wncnolrd]
+  at: next
+  play: true
+```
+
+| Field | |
+| --- | --- |
+| `item_id` | Required: one or more Yasss item IDs. A show stands for its next episode, a season for its first unwatched one. |
+| `at` | `end` (default) or `next`. |
+| `play` | Play the queue on the TV from its top. Off by default: the titles wait in Up next. |
+| `profile` | The profile whose queue it is, by its ID (`owner` for the owner's). The profile the TV watches as when left out, else the owner's. |
+
+Queues are a profile's, not a TV's: the TV plays the queue of the profile it watches as.
+
+### Play a playlist
+
+```yaml
+action: yasss.play_playlist
+target:
+  entity_id: media_player.living_room_tv
+data:
+  playlist_id: k3j2h4g5f6d7s8a9
+  profile: owner
+```
+
+Plays a playlist or mix from its start, as `profile` (the TV's own when left out). It takes
+the place of that profile's play queue. The ID is in the address of the playlist's page.
+
+The TV actions need a Yasss server from December 2026 or later; an older one answers that it
+does not take the command, and the action fails with that reason.
 
 ## Security
 

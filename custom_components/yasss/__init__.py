@@ -1,4 +1,4 @@
-"""The Yasss integration: TVs as media players, and notifications on them."""
+"""The Yasss integration: TVs as media players with their remotes and screens, and notifications on them."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from .const import DOMAIN
 from .coordinator import YasssCoordinator
 from .services import async_setup_services
 
-PLATFORMS: list[Platform] = [Platform.MEDIA_PLAYER]
+PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.IMAGE, Platform.MEDIA_PLAYER, Platform.REMOTE]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -23,7 +23,7 @@ type YasssConfigEntry = ConfigEntry[YasssCoordinator]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the notify action once, for every server."""
+    """Register the notify and update_tile actions once, for every server."""
     async_setup_services(hass)
     return True
 

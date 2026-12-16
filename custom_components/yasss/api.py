@@ -8,6 +8,7 @@ address it gives (a poster) is used only when it stays on the server.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -38,6 +39,15 @@ class YasssNotFound(YasssError):
     """The server has no such thing (404)."""
 
 
+class YasssInvalid(YasssError):
+    """The server refused the request's fields (400 or 422): fields names those it gave reasons for."""
+
+    def __init__(self, message: str, fields: set[str]) -> None:
+        """Keep the names of the fields refused."""
+        super().__init__(message)
+        self.fields = fields
+
+
 def _str(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
@@ -46,10 +56,24 @@ def _int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _positive(value: Any) -> int | None:
+    value = _int(value)
+    return value if value is not None and value > 0 else None
+
+
 def valid_id(value: Any) -> str | None:
     """A server ID: ASCII letters and digits only."""
     value = _str(value)
     return value if value and value.isascii() and value.isalnum() and len(value) <= 64 else None
+
+
+PROFILE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}\Z", re.ASCII)
+
+
+def valid_profile(value: Any) -> str | None:
+    """A profile's ID, as the server makes them."""
+    value = _str(value)
+    return value if value and PROFILE_ID.match(value) else None
 
 
 def parse_device(raw: Any) -> dict[str, Any] | None:
@@ -62,17 +86,36 @@ def parse_device(raw: Any) -> dict[str, Any] | None:
         "model": _str(raw.get("model")),
         "app_version": _str(raw.get("app_version")),
         "online": raw.get("online") is True,
+        # Newer servers' fields; absent from older ones.
+        "area_id": area if (area := _str(raw.get("area_id"))) and len(area) <= 100 else None,
+        "profile": valid_profile(raw.get("profile")),
+        "screenshot_at": _str(raw.get("screenshot_at")),
         "playing": None,
     }
     playing = raw.get("playing")
     if isinstance(playing, dict) and (item_id := valid_id(playing.get("item_id"))):
         position = _int(playing.get("position_ms"))
+        artwork = playing.get("artwork")
+        video = playing.get("video") if isinstance(playing.get("video"), dict) else {}
+        audio = playing.get("audio") if isinstance(playing.get("audio"), dict) else {}
         device["playing"] = {
             "item_id": item_id,
             "title": _str(playing.get("title")),
+            "show_title": _str(playing.get("show_title")),
+            "poster": _str(artwork.get("poster")) if isinstance(artwork, dict) else None,
             "position_ms": max(position, 0) if position is not None else None,
+            "duration_ms": _positive(playing.get("duration_ms")),
             "paused": playing.get("paused") is True,
             "at": _str(playing.get("at")),
+            "method": _str(playing.get("method")),
+            "preset": _str(playing.get("preset")),
+            "video_width": _positive(video.get("width")),
+            "video_height": _positive(video.get("height")),
+            "video_codec": _str(video.get("codec")),
+            "hdr": _str(video.get("hdr")),
+            "audio_codec": _str(audio.get("codec")),
+            "audio_channels": _positive(audio.get("channels")),
+            "subtitle": _str(playing.get("subtitle")),
         }
     return device
 
@@ -109,21 +152,23 @@ async def _read(resp: aiohttp.ClientResponse, limit: int, what: str) -> bytearra
 
 def _problem(data: bytes | bytearray) -> str:
     """A refusal's reasons, from its problem document."""
+    return _problem_fields(data)[0]
+
+
+def _problem_fields(data: bytes | bytearray) -> tuple[str, set[str]]:
+    """A refusal's reasons, and the fields they are about."""
     try:
         problem = json.loads(data)
     except (ValueError, RecursionError):
-        return ""
+        return "", set()
     if not isinstance(problem, dict):
-        return ""
-    fields = [
-        f"{e.get('field')}: {e['reason']}"
-        for e in problem.get("errors") or []
-        if isinstance(e, dict) and isinstance(e.get("reason"), str)
-    ]
-    if fields:
-        return "; ".join(fields)[:500]
+        return "", set()
+    errors = [e for e in problem.get("errors") or [] if isinstance(e, dict) and isinstance(e.get("reason"), str)]
+    if errors:
+        names = {e["field"] for e in errors if isinstance(e.get("field"), str)}
+        return "; ".join(f"{e.get('field')}: {e['reason']}" for e in errors)[:500], names
     detail = problem.get("detail") or problem.get("title")
-    return detail[:500] if isinstance(detail, str) else ""
+    return (detail[:500] if isinstance(detail, str) else ""), set()
 
 
 class YasssClient:
@@ -151,11 +196,20 @@ class YasssClient:
         given = URL(url, encoded=True)
         if given.origin() != self._base.origin() or self.url(given.raw_path_qs) != url:
             raise YasssError("the picture is not on the server")
+        return await self._picture(url)
+
+    async def screenshot(self, device_id: str) -> tuple[bytes, str]:
+        """The last picture of a TV's screen (GET /devices/{id}/screenshot); YasssNotFound when none is kept."""
+        return await self._picture(f"{self.base_url}{API_PATH}/devices/{quote(device_id, safe='')}/screenshot")
+
+    async def _picture(self, url: str) -> tuple[bytes, str]:
         try:
             async with self._session.get(url, timeout=TIMEOUT, allow_redirects=False, headers=self._headers) as resp:
                 data = await _read(resp, MAX_IMAGE, "GET picture")
                 if resp.status == 401:
                     raise YasssAuthError("GET picture: the server refused the token")
+                if resp.status == 404:
+                    raise YasssNotFound("GET picture: 404")
                 content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                 if resp.status != 200:
                     raise YasssError(f"GET picture: {resp.status}")
@@ -165,7 +219,10 @@ class YasssClient:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise YasssError(f"GET picture: {err}") from err
 
-    async def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    async def _request(
+        self, method: str, path: str, body: dict[str, Any] | None = None, profile: str | None = None
+    ) -> Any:
+        headers = {**self._headers, "X-Profile": profile} if profile else self._headers
         try:
             async with self._session.request(
                 method,
@@ -173,13 +230,16 @@ class YasssClient:
                 json=body,
                 timeout=TIMEOUT,
                 allow_redirects=False,
-                headers=self._headers,
+                headers=headers,
             ) as resp:
                 data = await _read(resp, MAX_BODY, f"{method} {path}")
                 if resp.status == 401:
                     raise YasssAuthError(f"{method} {path}: the server refused the token")
                 if resp.status == 404:
                     raise YasssNotFound(f"{method} {path}: 404 {_problem(data)}".strip())
+                if resp.status in (400, 422):
+                    reason, fields = _problem_fields(data)
+                    raise YasssInvalid(f"{method} {path}: {resp.status} {reason}".strip(), fields)
                 if resp.status >= 400:
                     raise YasssError(f"{method} {path}: {resp.status} {_problem(data)}".strip())
                 if resp.status >= 300:
@@ -216,6 +276,13 @@ class YasssClient:
             raise YasssError("GET /devices: the answer has no list of devices")
         return [device for raw in items if (device := parse_device(raw))]
 
+    async def device(self, device_id: str) -> dict[str, Any]:
+        """One TV (GET /devices/{id})."""
+        device = parse_device(await self._object("GET", f"/devices/{quote(device_id, safe='')}"))
+        if device is None:
+            raise YasssError("GET /devices/{id}: the answer is not a device")
+        return device
+
     async def item(self, item_id: str) -> dict[str, Any]:
         """One title of the library: its runtime and poster."""
         return parse_item(await self._object("GET", f"/items/{quote(item_id, safe='')}"))
@@ -245,3 +312,7 @@ class YasssClient:
         """Sends a command to TVs; the IDs of those it reached."""
         reached = (await self._object("POST", "/devices/commands", body)).get("reached")
         return [r for r in reached if isinstance(r, str)] if isinstance(reached, list) else []
+
+    async def add_to_queue(self, profile: str, item_ids: list[str], at: str) -> None:
+        """Adds titles to a profile's play queue (QUEUE-2), at its end or next."""
+        await self._request("POST", "/queue/items", {"item_ids": item_ids, "at": at}, profile=profile)

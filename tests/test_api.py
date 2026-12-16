@@ -66,7 +66,28 @@ def test_device_fields_are_typed() -> None:
         "model": None,
         "app_version": None,
         "online": False,
-        "playing": {"item_id": "i1", "title": None, "position_ms": None, "paused": False, "at": None},
+        "area_id": None,
+        "profile": None,
+        "screenshot_at": None,
+        "playing": {
+            "item_id": "i1",
+            "title": None,
+            "show_title": None,
+            "poster": None,
+            "position_ms": None,
+            "duration_ms": None,
+            "paused": False,
+            "at": None,
+            "method": None,
+            "preset": None,
+            "video_width": None,
+            "video_height": None,
+            "video_codec": None,
+            "hdr": None,
+            "audio_codec": None,
+            "audio_channels": None,
+            "subtitle": None,
+        },
     }
     assert parse_device({"id": "tv1", "playing": {"item_id": None}})["playing"] is None
 
@@ -137,3 +158,36 @@ async def test_picture_fetch(hass: HomeAssistant, aioclient_mock: AiohttpClientM
         with pytest.raises(YasssError, match="not on the server"):
             await client.image(elsewhere)
     assert aioclient_mock.call_count == 1
+
+
+def test_newer_device_fields_are_typed() -> None:
+    """A newer server's fields: kept when well formed, absent otherwise."""
+    device = parse_device(
+        {
+            "id": "tv1",
+            "area_id": "living_room",
+            "profile": "mom",
+            "screenshot_at": "2026-12-16T10:00:00Z",
+            "playing": {"item_id": "i1", "duration_ms": 0, "video": {"width": "4k"}, "audio": [], "artwork": "x"},
+        }
+    )
+    assert (device["area_id"], device["profile"], device["screenshot_at"]) == (
+        "living_room",
+        "mom",
+        "2026-12-16T10:00:00Z",
+    )
+    assert device["playing"]["duration_ms"] is None
+    assert device["playing"]["video_width"] is None
+    assert device["playing"]["poster"] is None
+    odd = parse_device({"id": "tv1", "area_id": "x" * 101, "profile": "../owner", "screenshot_at": 5})
+    assert (odd["area_id"], odd["profile"], odd["screenshot_at"]) == (None, None, None)
+
+
+async def test_queue_names_the_profile(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Titles are added as the profile, in its X-Profile header."""
+    aioclient_mock.post(f"{API}/queue/items", json={"items": [], "total_runtime": 0, "added": []})
+    await YasssClient(async_get_clientsession(hass), URL, "t").add_to_queue("mom", ["i1"], "next")
+    ((_, _, body, headers),) = aioclient_mock.mock_calls
+    assert body == {"item_ids": ["i1"], "at": "next"}
+    assert headers["X-Profile"] == "mom"
+    assert headers["Authorization"] == "Bearer t"
