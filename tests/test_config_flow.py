@@ -245,3 +245,5 @@ async def test_reauth(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_TOKEN: new})
     assert result["reason"] == "reauth_successful"
     assert entry.data[CONF_TOKEN] == new
+    # The entry reloads in the background: let it finish, with its registry writes, before the test ends.
+    await hass.async_block_till_done()
