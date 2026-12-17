@@ -133,7 +133,10 @@ transcode), `quality_preset`, `video_resolution`, `video_codec`, `hdr`, `audio_c
 `audio_channels` and `subtitle_language`. A newer server's playing card also gives the
 episode's show, the length and the poster directly.
 
-The TVs are read every 5 seconds.
+The TVs are read every 5 seconds, and again a second after any command. A pause, resume, seek or
+stop shows at once, before the TV reports it: the media player is paused, at its new place or idle
+straight away, so a dashboard button answers when pressed and a second skip starts from the first.
+If the TV does not report the same within a few seconds, its own report shows instead.
 
 ### Rooms
 
