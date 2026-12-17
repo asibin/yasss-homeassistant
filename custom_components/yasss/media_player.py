@@ -277,8 +277,8 @@ class YasssTV(YasssEntity, MediaPlayerEntity):
         return self.coordinator.client.url(f"{poster}{'&' if '?' in poster else '?'}w=500")
 
     async def _send(self, command: str, **fields: Any) -> None:
+        # The coordinator shows what it did and reads the TV again in a moment.
         await self.coordinator.command(self.device_id, command, **fields)
-        await self.coordinator.async_request_refresh()
 
     async def async_media_play(self) -> None:
         """Resume."""

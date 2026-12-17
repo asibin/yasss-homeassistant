@@ -13,6 +13,18 @@ API_PATH: Final = "/api/v1"
 # How often the TVs are read: what each plays, and whether it is on.
 SCAN_INTERVAL: Final = timedelta(seconds=5)
 
+# After a command the TVs are read again this soon: a TV reports as soon as it has carried
+# one out, well before the next poll.
+COMMAND_FOLLOW_UP: Final = 1.0
+
+# What a pause, resume, seek or stop is expected to have done is shown at once, and kept over
+# polls that still have the TV's report from before it, until the TV's own report agrees or
+# this long has passed.
+EXPECT_FOR: Final = timedelta(seconds=6)
+
+# How far a reported position may be from the expected one and still agree, in ms.
+EXPECT_POSITION_MS: Final = 3000
+
 # The notify action and its fields.
 SERVICE_NOTIFY: Final = "notify"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
